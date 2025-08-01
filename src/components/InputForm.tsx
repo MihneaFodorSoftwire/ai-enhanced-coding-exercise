@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { extractFlashcards } from '../services/llmService';
 import { fetchWikipediaContent } from '../services/wikipediaService';
-import { FlashcardSet } from '../types';
+import { FlashcardSet, Flashcard } from '../types';
 import { getLLMConfig } from '../config';
 import { MockModeToggle } from './MockModeToggle';
 import '../styles/InputForm.css';
@@ -16,6 +16,8 @@ const InputForm: React.FC<InputFormProps> = ({ setFlashcardSet, setLoading, setE
   const [isUrlInput, setIsUrlInput] = useState(true);
   const [input, setInput] = useState('');
   const [useMockMode, setUseMockMode] = useState(false);
+  const jsonFileInputRef = useRef<HTMLInputElement>(null);
+  const csvFileInputRef = useRef<HTMLInputElement>(null);
   
   useEffect(() => {
     const savedSetting = localStorage.getItem('use_mock_mode');
@@ -94,6 +96,144 @@ const InputForm: React.FC<InputFormProps> = ({ setFlashcardSet, setLoading, setE
     }
   };
 
+  const handleJsonImport = () => {
+    jsonFileInputRef.current?.click();
+  };
+
+  const handleCsvImport = () => {
+    csvFileInputRef.current?.click();
+  };
+
+  const handleJsonFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    setError(null);
+    setLoading(true);
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const jsonData = JSON.parse(e.target?.result as string);
+        
+        // Validate JSON structure
+        if (!jsonData.cards || !Array.isArray(jsonData.cards)) {
+          throw new Error('Invalid JSON format. Expected structure: { "title": "...", "cards": [...] }');
+        }
+
+        // Validate each card
+        const validCards: Flashcard[] = jsonData.cards.map((card: any, index: number) => {
+          if (!card.question || !card.answer) {
+            throw new Error(`Invalid card at index ${index}. Each card must have 'question' and 'answer' fields.`);
+          }
+          return {
+            id: card.id || `imported-${Date.now()}-${index}`,
+            question: card.question,
+            answer: card.answer
+          };
+        });
+
+        const flashcardSet: FlashcardSet = {
+          title: jsonData.title || file.name.replace('.json', ''),
+          source: `Imported from ${file.name}`,
+          cards: validCards,
+          createdAt: new Date()
+        };
+
+        setFlashcardSet(flashcardSet);
+      } catch (error) {
+        setError(`Error reading JSON file: ${error instanceof Error ? error.message : 'Invalid JSON format'}`);
+      } finally {
+        setLoading(false);
+        // Reset file input
+        if (jsonFileInputRef.current) {
+          jsonFileInputRef.current.value = '';
+        }
+      }
+    };
+
+    reader.onerror = () => {
+      setError('Error reading file');
+      setLoading(false);
+    };
+
+    reader.readAsText(file);
+  };
+
+  const handleCsvFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    setError(null);
+    setLoading(true);
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const csvContent = e.target?.result as string;
+        const lines = csvContent.split('\n').filter(line => line.trim());
+        
+        if (lines.length < 2) {
+          throw new Error('CSV file must contain at least a header row and one data row');
+        }
+
+        const headers = lines[0].split(',').map(h => h.trim().toLowerCase());
+        const questionIndex = headers.findIndex(h => h.includes('question'));
+        const answerIndex = headers.findIndex(h => h.includes('answer'));
+
+        if (questionIndex === -1 || answerIndex === -1) {
+          throw new Error('CSV file must contain columns with "question" and "answer" in their names');
+        }
+
+        const cards: Flashcard[] = [];
+        for (let i = 1; i < lines.length; i++) {
+          const columns = lines[i].split(',').map(col => col.trim().replace(/^"|"$/g, ''));
+          
+          if (columns.length > questionIndex && columns.length > answerIndex) {
+            const question = columns[questionIndex]?.trim();
+            const answer = columns[answerIndex]?.trim();
+            
+            if (question && answer) {
+              cards.push({
+                id: `imported-csv-${Date.now()}-${i}`,
+                question,
+                answer
+              });
+            }
+          }
+        }
+
+        if (cards.length === 0) {
+          throw new Error('No valid flashcards found in CSV file');
+        }
+
+        const flashcardSet: FlashcardSet = {
+          title: file.name.replace('.csv', ''),
+          source: `Imported from ${file.name}`,
+          cards,
+          createdAt: new Date()
+        };
+
+        setFlashcardSet(flashcardSet);
+      } catch (error) {
+        setError(`Error reading CSV file: ${error instanceof Error ? error.message : 'Invalid CSV format'}`);
+      } finally {
+        setLoading(false);
+        // Reset file input
+        if (csvFileInputRef.current) {
+          csvFileInputRef.current.value = '';
+        }
+      }
+    };
+
+    reader.onerror = () => {
+      setError('Error reading file');
+      setLoading(false);
+    };
+
+    reader.readAsText(file);
+  };
+
   return (
     <div className="input-form-container">
       <form onSubmit={handleSubmit}>
@@ -133,7 +273,31 @@ const InputForm: React.FC<InputFormProps> = ({ setFlashcardSet, setLoading, setE
 
         <MockModeToggle onChange={setUseMockMode} />
         
-        <button className="submit-button" type="submit">Generate Flashcards</button>
+        <div className="button-group">
+          <button className="submit-button" type="submit">Generate Flashcards</button>
+          <button className="import-button" type="button" onClick={handleJsonImport}>
+            Import JSON
+          </button>
+          <button className="import-button" type="button" onClick={handleCsvImport}>
+            Import CSV
+          </button>
+        </div>
+        
+        {/* Hidden file inputs */}
+        <input
+          ref={jsonFileInputRef}
+          type="file"
+          accept=".json"
+          onChange={handleJsonFileChange}
+          style={{ display: 'none' }}
+        />
+        <input
+          ref={csvFileInputRef}
+          type="file"
+          accept=".csv"
+          onChange={handleCsvFileChange}
+          style={{ display: 'none' }}
+        />
       </form>
     </div>
   );

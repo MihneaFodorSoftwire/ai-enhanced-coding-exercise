@@ -1,0 +1,25 @@
+{
+  "title": "Sample Science Flashcards",
+  "cards": [
+    {
+      "id": "1",
+      "question": "What is the chemical symbol for water?",
+      "answer": "H2O"
+    },
+    {
+      "id": "2", 
+      "question": "What is the speed of light in a vacuum?",
+      "answer": "299,792,458 meters per second"
+    },
+    {
+      "id": "3",
+      "question": "What is the smallest unit of matter?",
+      "answer": "An atom"
+    },
+    {
+      "id": "4",
+      "question": "What gas do plants absorb from the atmosphere during photosynthesis?",
+      "answer": "Carbon dioxide (CO2)"
+    }
+  ]
+}
